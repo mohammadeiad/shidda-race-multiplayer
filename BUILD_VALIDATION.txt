@@ -1,0 +1,9 @@
+Validation performed in the workspace:
+
+- Browser JavaScript: `node --check src/main/resources/static/app.js` PASSED.
+- Full Maven test suite: PASSED (7 tests, 0 failures, 0 errors, 0 skipped).
+- Finishing-stage five-card win, non-winning four-card attempt/refill, and final-ground-card behavior: PASSED.
+- Finished-game action rejection: PASSED.
+- Concurrent same-version actions: exactly one accepted and one rejected: PASSED.
+- King and Joker new-lane choices for Hearts, Diamonds, Clubs, and Spades: PASSED.
+- Real-card wildcard replacement and wildcard recovery into the player's hand: PASSED.

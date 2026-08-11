@@ -795,6 +795,36 @@ button { cursor: pointer; }
   transform: rotate(5deg) scale(1.06) !important;
   pointer-events: none !important;
 }
+body.drag-scroll-up::before,
+body.drag-scroll-down::after {
+  position: fixed;
+  z-index: 999;
+  left: 0;
+  right: 0;
+  height: 90px;
+  display: grid;
+  place-items: center;
+  color: #ffe6a8;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: .12em;
+  pointer-events: none;
+  animation: drag-scroll-pulse .7s ease-in-out infinite alternate;
+}
+body.drag-scroll-up::before {
+  content: "▲  SCROLLING UP TO THE BOARD";
+  top: 0;
+  align-items: start;
+  padding-top: 12px;
+  background: linear-gradient(to bottom, rgba(240,198,106,.28), transparent);
+}
+body.drag-scroll-down::after {
+  content: "▼  SCROLLING DOWN";
+  bottom: 0;
+  align-items: end;
+  padding-bottom: 12px;
+  background: linear-gradient(to top, rgba(240,198,106,.28), transparent);
+}
 
 .new-lane-row {
   display: grid;
@@ -894,6 +924,7 @@ button { cursor: pointer; }
 @keyframes winner-arrives { from { opacity: 0; transform: translateY(-10px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes trophy-bounce { 0%,100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-4px) rotate(3deg); } }
 @keyframes confetti-pulse { from { opacity: .45; transform: scale(.95); } to { opacity: 1; transform: scale(1.08); } }
+@keyframes drag-scroll-pulse { from { opacity: .55; } to { opacity: 1; } }
 
 @media (max-width: 1050px) {
   .personal-zone { grid-template-columns: minmax(210px,.65fr) minmax(380px,1.35fr); }

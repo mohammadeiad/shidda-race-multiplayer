@@ -14,6 +14,8 @@
   let reconnectTimer = null;
   let pointerDrag = null;
   let suppressCardClickUntil = 0;
+  let dragScrollFrame = null;
+  let dragScrollVelocity = 0;
 
   function loadSession() {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }
@@ -257,6 +259,40 @@
     document.body.classList.toggle("dragging-card", active);
   }
 
+  function updateDragAutoScroll(clientY) {
+    if (!Number.isFinite(clientY) || clientY <= 0) return;
+    const edgeSize = Math.min(130, window.innerHeight * 0.2);
+    let velocity = 0;
+    if (clientY < edgeSize) {
+      velocity = -Math.ceil(4 + 20 * (edgeSize - clientY) / edgeSize);
+    } else if (clientY > window.innerHeight - edgeSize) {
+      velocity = Math.ceil(4 + 20 * (clientY - (window.innerHeight - edgeSize)) / edgeSize);
+    }
+
+    dragScrollVelocity = velocity;
+    document.body.classList.toggle("drag-scroll-up", velocity < 0);
+    document.body.classList.toggle("drag-scroll-down", velocity > 0);
+
+    if (velocity !== 0 && dragScrollFrame === null) {
+      const scrollStep = () => {
+        if (dragScrollVelocity === 0) {
+          dragScrollFrame = null;
+          return;
+        }
+        window.scrollBy(0, dragScrollVelocity);
+        dragScrollFrame = requestAnimationFrame(scrollStep);
+      };
+      dragScrollFrame = requestAnimationFrame(scrollStep);
+    }
+  }
+
+  function stopDragAutoScroll() {
+    dragScrollVelocity = 0;
+    if (dragScrollFrame !== null) cancelAnimationFrame(dragScrollFrame);
+    dragScrollFrame = null;
+    document.body.classList.remove("drag-scroll-up", "drag-scroll-down");
+  }
+
   function dragStart(event, source, cardId) {
     if (!view?.yourTurn || actionPending) return event.preventDefault();
     selected = { source, cardId };
@@ -265,11 +301,17 @@
     requestAnimationFrame(() => highlightDropTargets(cardId, source, true));
   }
 
+  function dragMove(event) {
+    updateDragAutoScroll(event.clientY);
+  }
+
   function dragEnd() {
+    stopDragAutoScroll();
     if (selected) highlightDropTargets(selected.cardId, selected.source, false);
   }
 
   function allowDrop(event, dropKey) {
+    updateDragAutoScroll(event.clientY);
     if (!selected || !canDrop(selected.cardId, selected.source, dropKey)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
@@ -277,6 +319,7 @@
 
   function performDrop(dropKey) {
     if (!selected || !canDrop(selected.cardId, selected.source, dropKey)) return;
+    stopDragAutoScroll();
     highlightDropTargets(selected.cardId, selected.source, false);
     if (dropKey === "burn") return burnSelected();
     const move = moveForDrop(selected.cardId, dropKey);
@@ -315,6 +358,7 @@
     const distance = Math.hypot(event.clientX - pointerDrag.startX, event.clientY - pointerDrag.startY);
     if (!pointerDrag.active && distance < 9) return;
     event.preventDefault();
+    updateDragAutoScroll(event.clientY);
     if (!pointerDrag.active) {
       pointerDrag.active = true;
       selected = { source: pointerDrag.source, cardId: pointerDrag.cardId };
@@ -333,6 +377,7 @@
     if (!pointerDrag || pointerDrag.pointerId !== event.pointerId) return;
     const drag = pointerDrag;
     pointerDrag = null;
+    stopDragAutoScroll();
     if (!drag.active) return;
     event.preventDefault();
     suppressCardClickUntil = Date.now() + 500;
@@ -410,7 +455,7 @@
     if (!card) return "";
 
     const classes = ["card", mini?"mini":"", isRed(card.suit)?"red":"", card.wildcard?"wild":"", clickable?"button-card":"", selectedCard?"selected":"", playable?"playable":""].filter(Boolean).join(" ");
-    const click = clickable ? `role="button" tabindex="0" draggable="true" onclick="ShiddaOnline.selectCard('${source}','${card.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ShiddaOnline.selectCard('${source}','${card.id}')}" ondragstart="ShiddaOnline.dragStart(event,'${source}','${card.id}')" ondragend="ShiddaOnline.dragEnd()" onpointerdown="ShiddaOnline.pointerDown(event,'${source}','${card.id}')" onpointermove="ShiddaOnline.pointerMove(event)" onpointerup="ShiddaOnline.pointerUp(event)" onpointercancel="ShiddaOnline.pointerUp(event)"` : "";
+    const click = clickable ? `role="button" tabindex="0" draggable="true" onclick="ShiddaOnline.selectCard('${source}','${card.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ShiddaOnline.selectCard('${source}','${card.id}')}" ondragstart="ShiddaOnline.dragStart(event,'${source}','${card.id}')" ondrag="ShiddaOnline.dragMove(event)" ondragend="ShiddaOnline.dragEnd()" onpointerdown="ShiddaOnline.pointerDown(event,'${source}','${card.id}')" onpointermove="ShiddaOnline.pointerMove(event)" onpointerup="ShiddaOnline.pointerUp(event)" onpointercancel="ShiddaOnline.pointerUp(event)"` : "";
     const stateLabel = playable ? `<span class="card-state">Legal move</span>` : "";
     const represented = representedRank
       ? `<div class="rep"><span>ACTS AS</span><strong>${rankDisplay(representedRank)}${suitSymbol(sequenceSuit)}</strong></div>`
@@ -640,6 +685,7 @@
     startGame,
     selectCard,
     dragStart,
+    dragMove,
     dragEnd,
     allowDrop,
     dropCard,
@@ -653,6 +699,11 @@
     copyRoomCode,
     copyInviteLink,
   };
+
+  document.addEventListener("dragover", event => {
+    if (document.body.classList.contains("dragging-card")) updateDragAutoScroll(event.clientY);
+  });
+  document.addEventListener("drop", stopDragAutoScroll);
 
   if (session) {
     render();

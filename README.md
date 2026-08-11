@@ -17,6 +17,7 @@ A server-authoritative online version of **Shidda Race** built with Java 17, Spr
 - Ace starts its own suit lane
 - King or Joker can start **any** suit lane while acting as that suit's Ace
 - King/Joker can represent the next missing rank in an existing lane
+- An exposed table King/Joker can be moved into the player's hand for later
 - The real card can replace a King/Joker and the player takes the wildcard into hand
 - Completed Queen lanes move to the burn pile
 - Burn pile is reshuffled when the draw pile runs out

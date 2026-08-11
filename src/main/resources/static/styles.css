@@ -770,6 +770,23 @@ button { cursor: pointer; }
   box-shadow: 0 0 0 3px rgba(240,198,106,.23), 0 0 28px rgba(240,198,106,.18);
   cursor: pointer;
 }
+.take-wildcard-target.invalid-drop { opacity: 1; }
+.take-wildcard-target { position: relative; }
+.take-wildcard-target.valid-drop::after {
+  content: "DROP HERE TO KEEP IN HAND";
+  position: absolute;
+  z-index: 6;
+  right: 10px;
+  bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #173329;
+  font-size: 8px;
+  font-weight: 950;
+  letter-spacing: .06em;
+  pointer-events: none;
+}
 .slot-drop { position: relative; border-radius: 11px; }
 .slot-drop.valid-drop::after {
   content: "REPLACE";

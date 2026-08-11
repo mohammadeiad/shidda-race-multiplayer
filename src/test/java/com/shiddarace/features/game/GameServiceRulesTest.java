@@ -44,11 +44,9 @@ class GameServiceRulesTest {
     }
 
     @Test
-    void fourSuccessfulFinishingPlaysDoNotWinAndNormalBurnStillRefills() {
+    void normalBurnStillRefillsWhileTableCardsRemain() {
         Fixture f = fixture();
         Player actor = f.actor();
-        actor.getGround().clear();
-        actor.setGroundIndex(0);
         CardSequence lane = laneThrough(f.room(), Suit.CLUBS, Rank.SIX);
         setHand(actor, Suit.CLUBS, Rank.SEVEN, Rank.EIGHT, Rank.NINE, Rank.TEN, Rank.JACK);
 
@@ -72,6 +70,73 @@ class GameServiceRulesTest {
         assertEquals(burned.id(), afterBurn.lastBurnedCard().id());
         assertEquals(actor.getId(), afterBurn.lastBurnedByPlayerId());
         assertEquals(f.guest().playerId(), f.room().currentPlayer().getId());
+    }
+
+    @Test
+    void burningFinalHandCardAfterTableIsClearedWinsWithoutRefill() {
+        Fixture f = fixture();
+        Player actor = f.actor();
+        actor.getGround().clear();
+        actor.setGroundIndex(0);
+        setHand(actor, Suit.SPADES, Rank.SEVEN);
+        Card finalCard = actor.getHand().get(0);
+        int deckBefore = f.room().getDeck().size();
+
+        GameView finished = f.service().executeAction(f.host().roomCode(), f.host().playerId(), f.host().playerToken(),
+                new ActionRequest("BURN_CARD", "HAND", finalCard.id(), null, null, null, f.room().getVersion()));
+
+        assertEquals(RoomStatus.FINISHED, finished.status());
+        assertTrue(actor.getHand().isEmpty());
+        assertEquals(1, actor.getFinishPosition());
+        assertEquals(f.host().playerId(), finished.winnerPlayerId());
+        assertEquals(deckBefore, f.room().getDeck().size(), "a finished player must not receive five new cards");
+    }
+
+    @Test
+    void exposedKingOrJokerCanBeTakenIntoHandAndRevealsNextTableCard() {
+        for (Rank rank : List.of(Rank.KING, Rank.JOKER)) {
+            Fixture f = fixture();
+            Player actor = f.actor();
+            Card wildcard = card(rank, rank == Rank.JOKER ? null : Suit.HEARTS);
+            Card nextTableCard = card(Rank.FIVE, Suit.CLUBS);
+            actor.getGround().clear();
+            actor.getGround().add(wildcard);
+            actor.getGround().add(nextTableCard);
+            actor.setGroundIndex(0);
+            int handBefore = actor.getHand().size();
+
+            GameView result = f.service().executeAction(f.host().roomCode(), f.host().playerId(), f.host().playerToken(),
+                    new ActionRequest("TAKE_GROUND_WILDCARD", "GROUND", wildcard.id(),
+                            null, null, null, f.room().getVersion()));
+
+            assertEquals(handBefore + 1, actor.getHand().size());
+            assertTrue(actor.getHand().stream().anyMatch(card -> card.id().equals(wildcard.id())));
+            assertEquals(nextTableCard.id(), actor.exposedGround().id());
+            assertEquals(nextTableCard.id(), result.exposedGround().id());
+            assertTrue(result.yourTurn(), "taking a table wildcard must not end the turn");
+        }
+    }
+
+    @Test
+    void normalExposedTableCardCannotBeTakenIntoHand() {
+        Fixture f = fixture();
+        Player actor = f.actor();
+        Card normalCard = card(Rank.SEVEN, Suit.DIAMONDS);
+        actor.getGround().clear();
+        actor.getGround().add(normalCard);
+        actor.setGroundIndex(0);
+        int handBefore = actor.getHand().size();
+        long versionBefore = f.room().getVersion();
+
+        GameException error = assertThrows(GameException.class, () ->
+                f.service().executeAction(f.host().roomCode(), f.host().playerId(), f.host().playerToken(),
+                        new ActionRequest("TAKE_GROUND_WILDCARD", "GROUND", normalCard.id(),
+                                null, null, null, versionBefore)));
+
+        assertEquals("GROUND_CARD_NOT_WILDCARD", error.getCode());
+        assertEquals(handBefore, actor.getHand().size());
+        assertEquals(normalCard.id(), actor.exposedGround().id());
+        assertEquals(versionBefore, f.room().getVersion());
     }
 
     @Test

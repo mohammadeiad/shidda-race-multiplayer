@@ -137,6 +137,7 @@ public class GameService {
             switch (type) {
                 case "START_SEQUENCE", "APPEND_TO_SEQUENCE", "REPLACE_WILDCARD" ->
                         executePlayUnsafe(room, actor, request, type);
+                case "TAKE_GROUND_WILDCARD" -> executeTakeGroundWildcardUnsafe(room, actor, request);
                 case "BURN_CARD" -> executeBurnUnsafe(room, actor, request);
                 case "REFILL_END_TURN" -> executeRefillEndTurnUnsafe(room, actor);
                 default -> throw new GameException(HttpStatus.BAD_REQUEST, "UNKNOWN_ACTION", "Unknown action type: " + type);
@@ -249,8 +250,25 @@ public class GameService {
         room.setLastBurnedCard(burned);
         room.setLastBurnedByPlayerId(actor.getId());
         addLog(room, actor.getName() + " burned " + burned.label() + ".");
+        if (checkWinnerUnsafe(room, actor)) return;
         drawToFiveUnsafe(room, actor);
         advanceTurnUnsafe(room);
+    }
+
+    private void executeTakeGroundWildcardUnsafe(GameRoom room, Player actor, ActionRequest request) {
+        Card exposed = actor.exposedGround();
+        if (exposed == null || request.cardId() == null || !exposed.id().equals(request.cardId())) {
+            throw new GameException(HttpStatus.CONFLICT, "GROUND_CARD_NOT_EXPOSED",
+                    "Only your currently exposed table card can be taken.");
+        }
+        if (!exposed.isWildcard()) {
+            throw new GameException(HttpStatus.CONFLICT, "GROUND_CARD_NOT_WILDCARD",
+                    "Only an exposed King or Joker can be taken into your hand.");
+        }
+
+        actor.setGroundIndex(actor.getGroundIndex() + 1);
+        actor.getHand().add(exposed);
+        addLog(room, actor.getName() + " took exposed " + exposed.label() + " from the table into hand.");
     }
 
     private void executeRefillEndTurnUnsafe(GameRoom room, Player actor) {

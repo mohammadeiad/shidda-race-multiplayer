@@ -243,6 +243,9 @@
   }
 
   function canDrop(cardId, source, dropKey) {
+    if (dropKey === "hand") {
+      return source === "GROUND" && view?.exposedGround?.id === cardId && view.exposedGround.wildcard;
+    }
     return dropKey === "burn" ? source === "HAND" : Boolean(moveForDrop(cardId, dropKey));
   }
 
@@ -322,6 +325,7 @@
     stopDragAutoScroll();
     highlightDropTargets(selected.cardId, selected.source, false);
     if (dropKey === "burn") return burnSelected();
+    if (dropKey === "hand") return takeGroundWildcard();
     const move = moveForDrop(selected.cardId, dropKey);
     if (!move) return;
     sendAction({
@@ -396,6 +400,11 @@
     sendAction({ actionType: "BURN_CARD", source: "HAND", cardId: selected.cardId });
   }
 
+  function takeGroundWildcard() {
+    if (!selected || selected.source !== "GROUND" || !view?.exposedGround?.wildcard) return;
+    sendAction({ actionType: "TAKE_GROUND_WILDCARD", source: "GROUND", cardId: selected.cardId });
+  }
+
   function refillAndEndTurn() {
     sendAction({ actionType: "REFILL_END_TURN" });
   }
@@ -455,7 +464,7 @@
     if (!card) return "";
 
     const classes = ["card", mini?"mini":"", isRed(card.suit)?"red":"", card.wildcard?"wild":"", clickable?"button-card":"", selectedCard?"selected":"", playable?"playable":""].filter(Boolean).join(" ");
-    const click = clickable ? `role="button" tabindex="0" draggable="true" onclick="ShiddaOnline.selectCard('${source}','${card.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ShiddaOnline.selectCard('${source}','${card.id}')}" ondragstart="ShiddaOnline.dragStart(event,'${source}','${card.id}')" ondrag="ShiddaOnline.dragMove(event)" ondragend="ShiddaOnline.dragEnd()" onpointerdown="ShiddaOnline.pointerDown(event,'${source}','${card.id}')" onpointermove="ShiddaOnline.pointerMove(event)" onpointerup="ShiddaOnline.pointerUp(event)" onpointercancel="ShiddaOnline.pointerUp(event)"` : "";
+    const click = clickable ? `role="button" tabindex="0" draggable="true" onclick="event.stopPropagation();ShiddaOnline.selectCard('${source}','${card.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ShiddaOnline.selectCard('${source}','${card.id}')}" ondragstart="ShiddaOnline.dragStart(event,'${source}','${card.id}')" ondrag="ShiddaOnline.dragMove(event)" ondragend="ShiddaOnline.dragEnd()" onpointerdown="ShiddaOnline.pointerDown(event,'${source}','${card.id}')" onpointermove="ShiddaOnline.pointerMove(event)" onpointerup="ShiddaOnline.pointerUp(event)" onpointercancel="ShiddaOnline.pointerUp(event)"` : "";
     const stateLabel = playable ? `<span class="card-state">Legal move</span>` : "";
     const represented = representedRank
       ? `<div class="rep"><span>ACTS AS</span><strong>${rankDisplay(representedRank)}${suitSymbol(sequenceSuit)}</strong></div>`
@@ -612,6 +621,7 @@
       source: "GROUND",
     })}<span>Table card</span></div>` : ""}`;
     const showDragDock = view.yourTurn && Boolean(view.hand.length || view.exposedGround);
+    const selectedGroundWildcard = selected?.source === "GROUND" && view.exposedGround?.id === selected.cardId && view.exposedGround.wildcard;
 
     const hiddenGround = Math.max(0, (me?.groundRemaining || 0) - 1);
     const ownGroundHtml = view.groundCleared
@@ -653,10 +663,10 @@
 
           <section class="personal-zone ${view.yourTurn?"active":""}">
             <div class="own-ground"><div class="section-heading compact"><div><span>YOUR TABLE CARDS</span><h2>${view.groundCleared?"Finishing stage":"Current card"}</h2></div><span class="count-chip">${me?.groundRemaining || 0} remaining</span></div>${ownGroundHtml}</div>
-            <div class="hand-zone"><div class="section-heading compact"><div><span>PRIVATE</span><h2>Your hand</h2></div><span class="count-chip">${view.hand.length} cards</span></div><p class="hand-help">${view.yourTurn?"Outlined cards have a legal board move. Select any hand card to play or burn it.":`Only you can see these cards. Waiting for ${escapeHtml(current?.name || "the current player")}.`}</p><div class="hand ${view.yourTurn?"":"locked"}">${handHtml}</div></div>
-            <aside class="drop-guide"><div class="drop-guide-icon">↕</div><div><span class="eyebrow">DRAG & DROP</span><h2>${selectedCard?`${escapeHtml(selectedCard.label)} selected`:view.yourTurn?"Move a card directly":"Waiting for your turn"}</h2><p>${!view.yourTurn?`Cards unlock when ${escapeHtml(current?.name || "the current player")} finishes.`:selectedCard?(moves.length?"Gold targets on the board can take this card.":selected?.source==="HAND"?"No board target is available. Drop it on the burn pile to end your turn.":"This table card has no legal destination yet."):"Drag from the card dock to a glowing board target. You can also tap a card, then tap its target."}</p></div><div class="turn-actions"><button class="btn danger wide" ${view.yourTurn && selected?.source==="HAND" && !actionPending?"":"disabled"} onclick="ShiddaOnline.burnSelected()">Burn selected</button>${view.yourTurn&&view.hand.length===0&&!view.groundCleared?`<button class="btn wide" ${actionPending?"disabled":""} onclick="ShiddaOnline.refillAndEndTurn()">Refill & end turn</button>`:""}</div></aside>
+            <div class="hand-zone drop-target take-wildcard-target${dropTargetState("hand")}" data-drop-key="hand" onclick="ShiddaOnline.tapDrop(event,'hand')" ondragover="ShiddaOnline.allowDrop(event,'hand')" ondrop="ShiddaOnline.dropCard(event,'hand')"><div class="section-heading compact"><div><span>PRIVATE</span><h2>Your hand</h2></div><span class="count-chip">${view.hand.length} cards</span></div><p class="hand-help">${selectedGroundWildcard?"Drop this exposed King/Joker here to keep it in your hand.":view.yourTurn?"Outlined cards have a legal board move. Select any hand card to play or burn it.":`Only you can see these cards. Waiting for ${escapeHtml(current?.name || "the current player")}.`}</p><div class="hand ${view.yourTurn?"":"locked"}">${handHtml}</div></div>
+            <aside class="drop-guide"><div class="drop-guide-icon">↕</div><div><span class="eyebrow">DRAG & DROP</span><h2>${selectedCard?`${escapeHtml(selectedCard.label)} selected`:view.yourTurn?"Move a card directly":"Waiting for your turn"}</h2><p>${!view.yourTurn?`Cards unlock when ${escapeHtml(current?.name || "the current player")} finishes.`:selectedGroundWildcard?"This exposed King/Joker can be played now or moved into your hand for later.":selectedCard?(moves.length?"Gold targets on the board can take this card.":selected?.source==="HAND"?"No board target is available. Drop it on the burn pile to end your turn.":"This table card has no legal destination yet."):"Drag from the card dock to a glowing board target. You can also tap a card, then tap its target."}</p></div><div class="turn-actions">${selectedGroundWildcard?`<button class="btn primary wide" ${actionPending?"disabled":""} onclick="ShiddaOnline.takeGroundWildcard()">Take into hand</button>`:""}<button class="btn danger wide" ${view.yourTurn && selected?.source==="HAND" && !actionPending?"":"disabled"} onclick="ShiddaOnline.burnSelected()">Burn selected</button>${view.yourTurn&&view.hand.length===0&&!view.groundCleared?`<button class="btn wide" ${actionPending?"disabled":""} onclick="ShiddaOnline.refillAndEndTurn()">Refill & end turn</button>`:""}</div></aside>
           </section>
-          ${showDragDock ? `<section class="drag-hand-dock"><div><strong>Playable cards</strong><small>Drag to a glowing target, or tap a card then its target</small></div><div class="dock-cards">${dockCardsHtml}</div></section>`:""}
+          ${showDragDock ? `<section class="drag-hand-dock drop-target take-wildcard-target${dropTargetState("hand")}" data-drop-key="hand" onclick="ShiddaOnline.tapDrop(event,'hand')" ondragover="ShiddaOnline.allowDrop(event,'hand')" ondrop="ShiddaOnline.dropCard(event,'hand')"><div><strong>${selectedGroundWildcard?"Drop here to keep it":"Playable cards"}</strong><small>${selectedGroundWildcard?"Move this table King/Joker into your hand":"Drag to a glowing target, or tap a card then its target"}</small></div><div class="dock-cards">${dockCardsHtml}</div></section>`:""}
         </main>
       </div>
 
@@ -694,6 +704,7 @@
     pointerMove,
     pointerUp,
     burnSelected,
+    takeGroundWildcard,
     refillAndEndTurn,
     leaveLocal,
     copyRoomCode,

@@ -68,8 +68,8 @@ public class GameService {
             if (room.getStatus() != RoomStatus.WAITING && room.getStatus() != RoomStatus.FINISHED) {
                 throw new GameException(HttpStatus.CONFLICT, "INVALID_ROOM_STATE", "The room cannot start a game right now.");
             }
-            if (room.getPlayers().size() < 2) {
-                throw new GameException(HttpStatus.CONFLICT, "NOT_ENOUGH_PLAYERS", "At least 2 players are required.");
+            if (room.getPlayers().isEmpty()) {
+                throw new GameException(HttpStatus.CONFLICT, "NOT_ENOUGH_PLAYERS", "At least 1 player is required.");
             }
 
             room.getDeck().clear();
@@ -369,7 +369,7 @@ public class GameService {
 
         String currentId = room.getStatus() == RoomStatus.STARTED ? room.currentPlayer().getId() : null;
         boolean canStart = (room.getStatus() == RoomStatus.WAITING || room.getStatus() == RoomStatus.FINISHED)
-                && viewer.isHost() && room.getPlayers().size() >= 2;
+                && viewer.isHost() && !room.getPlayers().isEmpty();
 
         return new GameView(
                 room.getCode(), room.getStatus(), room.getMaxPlayers(), room.getJokerCount(), room.getVersion(),

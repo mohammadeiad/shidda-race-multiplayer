@@ -4,7 +4,7 @@ A server-authoritative online version of **Shidda Race** built with Java 17, Spr
 
 ## What is implemented
 
-- 2–6 players in private rooms
+- 1-player solo testing or 2–6 players in private rooms
 - 6-character room codes
 - Create room / join room / host starts match
 - Each player uses a separate phone or computer

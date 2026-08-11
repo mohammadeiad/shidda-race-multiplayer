@@ -166,6 +166,39 @@ class GameServiceRulesTest {
     }
 
     @Test
+    void soloTestRoomCanStartPlayRepeatedTurnsAndFinish() {
+        GameService service = new GameService();
+        RoomSessionResponse host = service.createRoom(new CreateRoomRequest("Solo", 1, 4));
+        GameView started = service.startRoom(host.roomCode(), host.playerId(), host.playerToken());
+        GameRoom room = room(service, host.roomCode());
+        Player player = room.findPlayer(host.playerId());
+
+        assertEquals(RoomStatus.STARTED, started.status());
+        assertTrue(started.yourTurn());
+
+        Card burned = player.getHand().get(0);
+        GameView afterBurn = service.executeAction(host.roomCode(), host.playerId(), host.playerToken(),
+                new ActionRequest("BURN_CARD", "HAND", burned.id(), null, null, null, room.getVersion()));
+
+        assertEquals(RoomStatus.STARTED, afterBurn.status());
+        assertTrue(afterBurn.yourTurn(), "a solo player must immediately receive the next turn");
+        assertEquals(host.playerId(), afterBurn.currentPlayerId());
+
+        player.getGround().clear();
+        player.setGroundIndex(0);
+        CardSequence lane = laneThrough(room, Suit.SPADES, Rank.ACE);
+        setHand(player, Suit.SPADES, Rank.TWO);
+        GameView finished = service.executeAction(host.roomCode(), host.playerId(), host.playerToken(),
+                new ActionRequest("APPEND_TO_SEQUENCE", "HAND", player.getHand().get(0).id(),
+                        lane.getId(), null, Suit.SPADES, room.getVersion()));
+
+        assertEquals(RoomStatus.FINISHED, finished.status());
+        assertEquals(1, player.getFinishPosition());
+        assertEquals(host.playerId(), finished.winnerPlayerId());
+        assertTrue(finished.canStart(), "the host can immediately run another solo test");
+    }
+
+    @Test
     void kingAndJokerCanEachStartEverySuitLane() {
         for (Rank wildcardRank : List.of(Rank.KING, Rank.JOKER)) {
             Fixture f = fixture();

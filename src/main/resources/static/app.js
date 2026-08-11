@@ -470,7 +470,7 @@
               <h3>Create game</h3>
               <div class="field"><label>Your name</label><input name="playerName" required maxlength="22" placeholder="Mohammad" /></div>
               <div class="setup-grid" style="margin-top:14px">
-                <div class="field"><label>Players</label><select name="maxPlayers"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+                <div class="field"><label>Players</label><select name="maxPlayers"><option value="1">1 — Solo test</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
                 <div class="field"><label>Jokers</label><select name="jokerCount"><option>0</option><option>2</option><option selected>4</option><option>6</option><option>8</option></select></div>
               </div>
               <div class="setup-actions"><button class="btn primary" type="submit">Create room</button></div>
@@ -509,10 +509,10 @@
               ${Array.from({length: Math.max(0, view.maxPlayers-view.players.length)}, () => `<div class="lobby-player" style="opacity:.55"><span>Waiting for player…</span><span class="badge">Open seat</span></div>`).join("")}
             </div>
 
-            <div class="lock-banner"><span class="lock-icon">🔒</span><span>Once the match starts, all card actions are serialized by the room's server lock. Only one accepted state transition can happen at a time.</span></div>
+            <div class="lock-banner"><span class="lock-icon">${view.maxPlayers===1?"🧪":"🔒"}</span><span>${view.maxPlayers===1?"Solo test mode: play every turn yourself to check card movement, lanes, burning, ground cards, and the finishing rule.":"Once the match starts, all card actions are serialized by the room's server lock. Only one accepted state transition can happen at a time."}</span></div>
 
             <div class="setup-actions">
-              ${me?.host ? `<button class="btn primary" ${view.canStart && !actionPending?"":"disabled"} onclick="ShiddaOnline.startGame()">${actionPending?"Starting…":"Start game"}</button>` : `<span class="notice">Waiting for the host to start.</span>`}
+              ${me?.host ? `<button class="btn primary" ${view.canStart && !actionPending?"":"disabled"} onclick="ShiddaOnline.startGame()">${actionPending?"Starting…":view.maxPlayers===1?"Start solo test":"Start game"}</button>` : `<span class="notice">Waiting for the host to start.</span>`}
             </div>
           </div>
         </div>

@@ -7,6 +7,6 @@ import jakarta.validation.constraints.Size;
 
 public record CreateRoomRequest(
         @NotBlank @Size(max = 22) String playerName,
-        @Min(2) @Max(6) int maxPlayers,
+        @Min(1) @Max(6) int maxPlayers,
         @Min(0) @Max(8) int jokerCount
 ) {}

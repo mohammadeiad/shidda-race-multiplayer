@@ -114,6 +114,58 @@ class GameServiceRulesTest {
     }
 
     @Test
+    void firstPlaceIsAnnouncedAndRaceContinuesUntilEveryPlayerIsRanked() {
+        GameService service = new GameService();
+        RoomSessionResponse host = service.createRoom(new CreateRoomRequest("Host", 3, 4));
+        RoomSessionResponse second = service.joinRoom(host.roomCode(), new JoinRoomRequest("Second"));
+        RoomSessionResponse third = service.joinRoom(host.roomCode(), new JoinRoomRequest("Third"));
+        service.startRoom(host.roomCode(), host.playerId(), host.playerToken());
+        GameRoom room = room(service, host.roomCode());
+
+        Player firstPlayer = room.findPlayer(host.playerId());
+        firstPlayer.getGround().clear();
+        firstPlayer.setGroundIndex(0);
+        CardSequence lane = laneThrough(room, Suit.HEARTS, Rank.ACE);
+        setHand(firstPlayer, Suit.HEARTS, Rank.TWO);
+        service.executeAction(host.roomCode(), host.playerId(), host.playerToken(),
+                new ActionRequest("APPEND_TO_SEQUENCE", "HAND", firstPlayer.getHand().get(0).id(),
+                        lane.getId(), null, Suit.HEARTS, room.getVersion()));
+
+        assertEquals(RoomStatus.STARTED, room.getStatus(), "other racers must be allowed to continue");
+        assertEquals(1, firstPlayer.getFinishPosition());
+        assertEquals(firstPlayer.getId(), room.getWinnerPlayerId());
+        assertEquals(second.playerId(), room.currentPlayer().getId());
+
+        Player secondPlayer = room.findPlayer(second.playerId());
+        secondPlayer.getGround().clear();
+        secondPlayer.setGroundIndex(0);
+        setHand(secondPlayer, Suit.HEARTS, Rank.THREE);
+        GameView finalView = service.executeAction(host.roomCode(), second.playerId(), second.playerToken(),
+                new ActionRequest("APPEND_TO_SEQUENCE", "HAND", secondPlayer.getHand().get(0).id(),
+                        lane.getId(), null, Suit.HEARTS, room.getVersion()));
+
+        assertEquals(RoomStatus.FINISHED, room.getStatus());
+        assertEquals(2, secondPlayer.getFinishPosition());
+        assertEquals(3, room.findPlayer(third.playerId()).getFinishPosition());
+        assertTrue(finalView.players().stream().allMatch(player -> player.finishPosition() != null));
+    }
+
+    @Test
+    void roomCanHoldSixPlayers() {
+        GameService service = new GameService();
+        RoomSessionResponse host = service.createRoom(new CreateRoomRequest("Player 1", 6, 4));
+        for (int number = 2; number <= 6; number++) {
+            service.joinRoom(host.roomCode(), new JoinRoomRequest("Player " + number));
+        }
+
+        GameRoom room = room(service, host.roomCode());
+        assertEquals(6, room.getPlayers().size());
+        GameException full = assertThrows(GameException.class,
+                () -> service.joinRoom(host.roomCode(), new JoinRoomRequest("Player 7")));
+        assertEquals("ROOM_FULL", full.getCode());
+    }
+
+    @Test
     void kingAndJokerCanEachStartEverySuitLane() {
         for (Rank wildcardRank : List.of(Rank.KING, Rank.JOKER)) {
             Fixture f = fixture();

@@ -4,7 +4,7 @@ A server-authoritative online version of **Shidda Race** built with Java 17, Spr
 
 ## What is implemented
 
-- 2–4 players in private rooms
+- 2–6 players in private rooms
 - 6-character room codes
 - Create room / join room / host starts match
 - Each player uses a separate phone or computer
@@ -22,6 +22,8 @@ A server-authoritative online version of **Shidda Race** built with Java 17, Spr
 - Burn pile is reshuffled when the draw pile runs out
 - 5 hand cards + 5 ground cards
 - Final-stage win rule
+- Drag-and-drop play with highlighted legal destinations and a persistent hand dock
+- Continuing race positions: finishers are ranked and play continues until everyone has a place
 - Real-time board updates through WebSocket
 - Reconnect support using the player's stored browser session
 - Server-side move validation

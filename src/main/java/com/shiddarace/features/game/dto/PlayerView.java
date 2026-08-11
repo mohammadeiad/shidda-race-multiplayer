@@ -6,5 +6,6 @@ public record PlayerView(
         boolean host,
         int handCount,
         int groundRemaining,
-        CardView exposedGround
+        CardView exposedGround,
+        Integer finishPosition
 ) {}

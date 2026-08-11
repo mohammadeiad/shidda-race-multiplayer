@@ -12,6 +12,8 @@
   let actionPending = false;
   let toast = null;
   let reconnectTimer = null;
+  let pointerDrag = null;
+  let suppressCardClickUntil = 0;
 
   function loadSession() {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }
@@ -217,6 +219,7 @@
 
   function selectCard(source, cardId) {
     if (!view?.yourTurn || actionPending) return;
+    if (Date.now() < suppressCardClickUntil) return;
     if (selected?.cardId === cardId && selected?.source === source) selected = null;
     else selected = { source, cardId };
     render();
@@ -238,6 +241,123 @@
       slotIndex: move.slotIndex,
       suit: move.suit,
     });
+  }
+
+  function moveDropKey(move) {
+    if (move.actionType === "START_SEQUENCE") return `start:${move.suit}`;
+    if (move.actionType === "APPEND_TO_SEQUENCE") return `append:${move.sequenceId}`;
+    if (move.actionType === "REPLACE_WILDCARD") return `replace:${move.sequenceId}:${move.slotIndex}`;
+    return "";
+  }
+
+  function moveForDrop(cardId, dropKey) {
+    return legalMoves(cardId).find(move => moveDropKey(move) === dropKey);
+  }
+
+  function canDrop(cardId, source, dropKey) {
+    return dropKey === "burn" ? source === "HAND" : Boolean(moveForDrop(cardId, dropKey));
+  }
+
+  function dropTargetState(dropKey) {
+    if (!selected) return "";
+    return canDrop(selected.cardId, selected.source, dropKey) ? " valid-drop" : " invalid-drop";
+  }
+
+  function highlightDropTargets(cardId, source, active) {
+    document.querySelectorAll("[data-drop-key]").forEach(element => {
+      element.classList.toggle("valid-drop", active && canDrop(cardId, source, element.dataset.dropKey));
+      element.classList.toggle("invalid-drop", active && !canDrop(cardId, source, element.dataset.dropKey));
+    });
+    document.body.classList.toggle("dragging-card", active);
+  }
+
+  function dragStart(event, source, cardId) {
+    if (!view?.yourTurn || actionPending) return event.preventDefault();
+    selected = { source, cardId };
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", cardId);
+    requestAnimationFrame(() => highlightDropTargets(cardId, source, true));
+  }
+
+  function dragEnd() {
+    if (selected) highlightDropTargets(selected.cardId, selected.source, false);
+  }
+
+  function allowDrop(event, dropKey) {
+    if (!selected || !canDrop(selected.cardId, selected.source, dropKey)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  }
+
+  function performDrop(dropKey) {
+    if (!selected || !canDrop(selected.cardId, selected.source, dropKey)) return;
+    highlightDropTargets(selected.cardId, selected.source, false);
+    if (dropKey === "burn") return burnSelected();
+    const move = moveForDrop(selected.cardId, dropKey);
+    if (!move) return;
+    sendAction({
+      actionType: move.actionType,
+      source: move.source,
+      cardId: move.cardId,
+      sequenceId: move.sequenceId,
+      slotIndex: move.slotIndex,
+      suit: move.suit,
+    });
+  }
+
+  function dropCard(event, dropKey) {
+    if (!selected || !canDrop(selected.cardId, selected.source, dropKey)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    performDrop(dropKey);
+  }
+
+  function tapDrop(event, dropKey) {
+    if (!selected || !canDrop(selected.cardId, selected.source, dropKey)) return;
+    event.stopPropagation();
+    performDrop(dropKey);
+  }
+
+  function pointerDown(event, source, cardId) {
+    if (event.pointerType === "mouse" || !view?.yourTurn || actionPending) return;
+    pointerDrag = { pointerId: event.pointerId, source, cardId, startX: event.clientX, startY: event.clientY, active: false, ghost: null };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  function pointerMove(event) {
+    if (!pointerDrag || pointerDrag.pointerId !== event.pointerId) return;
+    const distance = Math.hypot(event.clientX - pointerDrag.startX, event.clientY - pointerDrag.startY);
+    if (!pointerDrag.active && distance < 9) return;
+    event.preventDefault();
+    if (!pointerDrag.active) {
+      pointerDrag.active = true;
+      selected = { source: pointerDrag.source, cardId: pointerDrag.cardId };
+      pointerDrag.ghost = event.currentTarget.cloneNode(true);
+      pointerDrag.ghost.removeAttribute("style");
+      pointerDrag.ghost.className += " drag-ghost";
+      pointerDrag.ghost.removeAttribute("draggable");
+      document.body.appendChild(pointerDrag.ghost);
+      highlightDropTargets(pointerDrag.cardId, pointerDrag.source, true);
+    }
+    pointerDrag.ghost.style.left = `${event.clientX}px`;
+    pointerDrag.ghost.style.top = `${event.clientY}px`;
+  }
+
+  function pointerUp(event) {
+    if (!pointerDrag || pointerDrag.pointerId !== event.pointerId) return;
+    const drag = pointerDrag;
+    pointerDrag = null;
+    if (!drag.active) return;
+    event.preventDefault();
+    suppressCardClickUntil = Date.now() + 500;
+    drag.ghost?.remove();
+    highlightDropTargets(drag.cardId, drag.source, false);
+    let target = document.elementFromPoint(event.clientX, event.clientY);
+    while (target && (!target.dataset?.dropKey || !canDrop(drag.cardId, drag.source, target.dataset.dropKey))) {
+      target = target.parentElement;
+    }
+    if (target?.dataset?.dropKey) performDrop(target.dataset.dropKey);
+    else render();
   }
 
   function burnSelected() {
@@ -291,6 +411,12 @@
 
   function isRed(suit) { return suit === "HEARTS" || suit === "DIAMONDS"; }
 
+  function ordinal(number) {
+    const mod100 = number % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${number}th`;
+    return `${number}${number%10===1?"st":number%10===2?"nd":number%10===3?"rd":"th"}`;
+  }
+
   function cardHtml(card, options = {}) {
     const { mini=false, back=false, removed=false, clickable=false, selectedCard=false, playable=false, source=null, representedRank=null, sequenceSuit=null } = options;
     if (removed) return `<div class="card ${mini?"mini ":""}removed" aria-hidden="true"></div>`;
@@ -298,7 +424,7 @@
     if (!card) return "";
 
     const classes = ["card", mini?"mini":"", isRed(card.suit)?"red":"", card.wildcard?"wild":"", clickable?"button-card":"", selectedCard?"selected":"", playable?"playable":""].filter(Boolean).join(" ");
-    const click = clickable ? `role="button" tabindex="0" onclick="ShiddaOnline.selectCard('${source}','${card.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ShiddaOnline.selectCard('${source}','${card.id}')}"` : "";
+    const click = clickable ? `role="button" tabindex="0" draggable="true" onclick="ShiddaOnline.selectCard('${source}','${card.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ShiddaOnline.selectCard('${source}','${card.id}')}" ondragstart="ShiddaOnline.dragStart(event,'${source}','${card.id}')" ondragend="ShiddaOnline.dragEnd()" onpointerdown="ShiddaOnline.pointerDown(event,'${source}','${card.id}')" onpointermove="ShiddaOnline.pointerMove(event)" onpointerup="ShiddaOnline.pointerUp(event)" onpointercancel="ShiddaOnline.pointerUp(event)"` : "";
     const stateLabel = playable ? `<span class="card-state">Legal move</span>` : "";
     const represented = representedRank
       ? `<div class="rep"><span>ACTS AS</span><strong>${rankDisplay(representedRank)}${suitSymbol(sequenceSuit)}</strong></div>`
@@ -358,7 +484,7 @@
               <h3>Create game</h3>
               <div class="field"><label>Your name</label><input name="playerName" required maxlength="22" placeholder="Mohammad" /></div>
               <div class="setup-grid" style="margin-top:14px">
-                <div class="field"><label>Players</label><select name="maxPlayers"><option>2</option><option>3</option><option selected>4</option></select></div>
+                <div class="field"><label>Players</label><select name="maxPlayers"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
                 <div class="field"><label>Jokers</label><select name="jokerCount"><option>0</option><option>2</option><option selected>4</option><option>6</option><option>8</option></select></div>
               </div>
               <div class="setup-actions"><button class="btn primary" type="submit">Create room</button></div>
@@ -413,22 +539,29 @@
     const current = view.players.find(p => p.id === view.currentPlayerId);
     const winner = view.players.find(p => p.id === view.winnerPlayerId);
     const lastBurner = view.players.find(p => p.id === view.lastBurnedByPlayerId);
+    const rankedPlayers = view.players.filter(p => p.finishPosition).sort((a,b) => a.finishPosition-b.finishPosition);
+    const gameFinished = view.status === "FINISHED";
     const selectedCard = selected?.source === "HAND" ? view.hand.find(c => c.id === selected.cardId) : (selected?.source === "GROUND" ? view.exposedGround : null);
     const moves = selectedCard ? legalMoves(selectedCard.id) : [];
 
     const playersHtml = view.players.filter(p => p.id !== view.viewerPlayerId).map(p => `
-      <div class="player-mini ${p.id===view.currentPlayerId?"active":""}">
-        <div class="player-mini-head"><span class="name">${escapeHtml(p.name)}</span>${p.id===view.currentPlayerId?`<span class="turn-pill">Playing</span>`:""}</div>
-        <div class="player-counts"><span>Table <strong>${p.groundRemaining}</strong></span><span>Hand <strong>${p.handCount} cards</strong></span></div>
+      <div class="player-mini ${p.id===view.currentPlayerId?"active":""} ${p.finishPosition?"ranked":""}">
+        <div class="player-mini-head"><span class="name">${escapeHtml(p.name)}</span>${p.finishPosition?`<span class="rank-pill">🏅 ${ordinal(p.finishPosition)}</span>`:p.id===view.currentPlayerId?`<span class="turn-pill">Playing</span>`:""}</div>
+        <div class="player-counts">${p.finishPosition?`<span>Finished the race</span>`:`<span>Table <strong>${p.groundRemaining}</strong></span><span>Hand <strong>${p.handCount} cards</strong></span>`}</div>
         <div class="ground-track">${renderGround(p, false)}</div>
       </div>`).join("");
 
     const lanesHtml = view.sequences.length ? view.sequences.map(seq => `
-      <div class="lane">
+      <div class="lane drop-target${dropTargetState(`append:${seq.id}`)}" data-drop-key="append:${seq.id}" onclick="ShiddaOnline.tapDrop(event,'append:${seq.id}')" ondragover="ShiddaOnline.allowDrop(event,'append:${seq.id}')" ondrop="ShiddaOnline.dropCard(event,'append:${seq.id}')">
         <div class="lane-head"><div class="lane-title">Lane ${seq.number}</div><div class="lane-suit ${isRed(seq.suit)?"red-text":""}">${suitName(seq.suit)} ${suitSymbol(seq.suit)}</div></div>
-        <div class="lane-cards">${seq.cards.map((slot, index) => `${index?`<span class="lane-arrow">↓</span>`:""}${cardHtml(slot.card, { representedRank: slot.card.wildcard?slot.representedRank:null, sequenceSuit: seq.suit })}`).join("")}</div>
+        <div class="lane-cards">${seq.cards.map((slot, index) => `${index?`<span class="lane-arrow">↓</span>`:""}<div class="slot-drop${dropTargetState(`replace:${seq.id}:${index}`)}" data-drop-key="replace:${seq.id}:${index}" onclick="ShiddaOnline.tapDrop(event,'replace:${seq.id}:${index}')" ondragover="ShiddaOnline.allowDrop(event,'replace:${seq.id}:${index}')" ondrop="ShiddaOnline.dropCard(event,'replace:${seq.id}:${index}')">${cardHtml(slot.card, { representedRank: slot.card.wildcard?slot.representedRank:null, sequenceSuit: seq.suit })}</div>`).join("")}</div>
         <div class="lane-next">${seq.nextRank?`Next: ${rankDisplay(seq.nextRank)}${suitSymbol(seq.suit)}`:"Lane complete"}</div>
       </div>`).join("") : `<div class="empty-board"><div><div class="empty-icon">A</div><strong>No lanes yet</strong>Start with an Ace, or use a King/Joker as any suited Ace.</div></div>`;
+
+    const newLaneTargets = ["HEARTS","DIAMONDS","CLUBS","SPADES"].map(suit => {
+      const key = `start:${suit}`;
+      return `<button class="new-lane-drop drop-target ${isRed(suit)?"red-text":""}${dropTargetState(key)}" data-drop-key="${key}" onclick="ShiddaOnline.tapDrop(event,'${key}')" ondragover="ShiddaOnline.allowDrop(event,'${key}')" ondrop="ShiddaOnline.dropCard(event,'${key}')"><span>${suitSymbol(suit)}</span><strong>New ${suitName(suit)} lane</strong></button>`;
+    }).join("");
 
     const handHtml = view.hand.length ? view.hand.map(c => cardHtml(c, {
       selectedCard: selected?.source === "HAND" && selected.cardId === c.id,
@@ -436,6 +569,18 @@
       clickable: view.yourTurn,
       source: "HAND",
     })).join("") : `<div class="empty-hand"><strong>Hand cleared</strong><span>${view.groundCleared?"Winning state is being confirmed by the server.":"Refill and end your turn."}</span></div>`;
+    const dockCardsHtml = `${view.hand.map(c => cardHtml(c, {
+      selectedCard: selected?.source === "HAND" && selected.cardId === c.id,
+      playable: legalMoves(c.id).length > 0,
+      clickable: view.yourTurn,
+      source: "HAND",
+    })).join("")}${view.exposedGround ? `<div class="dock-ground-card">${cardHtml(view.exposedGround, {
+      selectedCard: selected?.source === "GROUND" && selected.cardId === view.exposedGround.id,
+      playable: legalMoves(view.exposedGround.id).length > 0,
+      clickable: view.yourTurn,
+      source: "GROUND",
+    })}<span>Table card</span></div>` : ""}`;
+    const showDragDock = view.yourTurn && Boolean(view.hand.length || view.exposedGround);
 
     const moveButtons = !view.yourTurn
       ? `<div class="waiting-turn"><span class="waiting-dots">•••</span><span>Waiting for ${escapeHtml(current?.name || "another player")}</span></div>`
@@ -452,6 +597,8 @@
           playable: view.yourTurn && legalMoves(view.exposedGround?.id).length > 0,
         })}<span>Current card</span></div>${hiddenGround?`<div class="hidden-ground-stack">${Array.from({length:hiddenGround},(_,i)=>`<div style="--stack:${i}">${cardHtml(null,{back:true})}</div>`).join("")}<span>${hiddenGround} hidden</span></div>`:""}</div>`;
 
+    const rankingsHtml = rankedPlayers.length ? `<div class="rankings-strip"><span>RACE RANKS</span>${rankedPlayers.map(p => `<div class="ranking-chip place-${p.finishPosition}"><strong>${ordinal(p.finishPosition)}</strong>${escapeHtml(p.name)}</div>`).join("")}<div class="racing-chip">${view.players.length-rankedPlayers.length} still racing</div></div>` : "";
+
     app.innerHTML = `
       <div class="app-shell">
         <div class="topbar">
@@ -459,20 +606,23 @@
           <div class="toolbar"><button class="btn" onclick="ShiddaOnline.copyInviteLink()">Invite</button><button class="btn danger" onclick="ShiddaOnline.leaveLocal()">Leave</button></div>
         </div>
 
-        <div class="turn-banner ${view.yourTurn?"your-turn":"waiting"}" role="status"><div class="turn-symbol">${view.yourTurn?"♠":"◷"}</div><div><span>${view.yourTurn?"YOUR TURN":`${escapeHtml(current?.name || "Player")}'S TURN`}</span><strong>${view.yourTurn?"Choose a card and make your move":"Please wait — your cards are locked"}</strong></div></div>
+        <div class="turn-banner ${view.yourTurn?"your-turn":"waiting"}" role="status"><div class="turn-symbol">${gameFinished?"🏁":view.yourTurn?"♠":"◷"}</div><div><span>${gameFinished?"RACE COMPLETE":view.yourTurn?"YOUR TURN":`${escapeHtml(current?.name || "Player")}'S TURN`}</span><strong>${gameFinished?"Every player now has a final rank":view.yourTurn?"Drag a card straight to a highlighted lane":"Please wait — your cards are locked"}</strong></div></div>
 
-        <main class="game-table">
+        <main class="game-table ${showDragDock?"has-dock":""}">
+          ${rankingsHtml}
           <section class="opponents-section">
             <div class="section-heading"><div><span>PLAYERS</span><h2>Around the table</h2></div><span class="version-chip">State ${view.version}</span></div>
             <div class="players-row">${playersHtml || `<div class="notice">Waiting for opponents…</div>`}</div>
           </section>
 
           <section class="board">
+            ${winner?`<div class="first-place-banner"><span class="celebration-icon">🏆</span><div><strong>${escapeHtml(winner.name)} won first place!</strong><small>The race continues until everyone is ranked.</small></div><span class="confetti">✦ ✧ ✦</span></div>`:""}
             <div class="board-head"><div><span class="eyebrow">SHARED BOARD</span><h2>Sequence lanes</h2><p>Cards build downward from Ace to Queen.</p></div><span class="badge gold">${view.sequences.length} active lane${view.sequences.length===1?"":"s"}</span></div>
             <div class="lanes">${lanesHtml}</div>
+            <div class="new-lane-row"><span>DROP AN ACE OR WILDCARD TO START</span><div>${newLaneTargets}</div></div>
             <div class="pile-row">
               <div class="pile-zone"><div class="pile-copy"><span>DRAW PILE</span><strong>${view.drawPileCount} cards</strong><small>Upcoming cards stay hidden</small></div>${cardHtml(null,{back:true})}</div>
-              <div class="pile-zone burn-zone"><div class="pile-copy"><span>LAST BURNED</span><strong>${view.burnPileCount} card${view.burnPileCount===1?"":"s"} in pile</strong><small>${lastBurner?`Burned by ${escapeHtml(lastBurner.name)}`:"No cards burned yet"}</small></div>${view.lastBurnedCard?cardHtml(view.lastBurnedCard):`<div class="empty-burn"><span>♢</span><small>Empty</small></div>`}</div>
+              <div class="pile-zone burn-zone drop-target${dropTargetState("burn")}" data-drop-key="burn" onclick="ShiddaOnline.tapDrop(event,'burn')" ondragover="ShiddaOnline.allowDrop(event,'burn')" ondrop="ShiddaOnline.dropCard(event,'burn')"><div class="pile-copy"><span>BURN & END TURN</span><strong>${view.burnPileCount} card${view.burnPileCount===1?"":"s"} in pile</strong><small>${lastBurner?`Last burned by ${escapeHtml(lastBurner.name)}`:"Drop a hand card here"}</small></div>${view.lastBurnedCard?cardHtml(view.lastBurnedCard):`<div class="empty-burn"><span>♢</span><small>Empty</small></div>`}</div>
             </div>
           </section>
 
@@ -481,10 +631,11 @@
             <div class="hand-zone"><div class="section-heading compact"><div><span>PRIVATE</span><h2>Your hand</h2></div><span class="count-chip">${view.hand.length} cards</span></div><p class="hand-help">${view.yourTurn?"Outlined cards have a legal board move. Select any hand card to play or burn it.":`Only you can see these cards. Waiting for ${escapeHtml(current?.name || "the current player")}.`}</p><div class="hand ${view.yourTurn?"":"locked"}">${handHtml}</div></div>
             <aside class="move-panel"><div class="section-heading compact"><div><span>ACTIONS</span><h2>Available moves</h2></div></div><p>${selectedCard?`Selected ${escapeHtml(selectedCard.label)} from your ${selected.source.toLowerCase()}.`:view.yourTurn?"Choose a card to continue.":"Controls unlock on your turn."}</p><div class="action-list">${moveButtons}</div><div class="turn-actions"><button class="btn danger wide" ${view.yourTurn && selected?.source==="HAND" && !actionPending?"":"disabled"} onclick="ShiddaOnline.burnSelected()">Burn selected & end turn</button>${view.yourTurn&&view.hand.length===0&&!view.groundCleared?`<button class="btn wide" ${actionPending?"disabled":""} onclick="ShiddaOnline.refillAndEndTurn()">Refill & end turn</button>`:""}</div><div class="server-note"><span>🔒</span> Moves are validated and serialized by the server.</div></aside>
           </section>
+          ${showDragDock ? `<section class="drag-hand-dock"><div><strong>Playable cards</strong><small>Drag to a glowing target, or tap a card then its target</small></div><div class="dock-cards">${dockCardsHtml}</div></section>`:""}
         </main>
       </div>
 
-      ${winner?`<div class="overlay"><div class="pass-card winner"><div class="trophy">🏆</div><span class="eyebrow">PLAYER WON</span><h2>${escapeHtml(winner.name)} Wins!</h2><div class="winner-reasons"><span>✓ All table cards cleared</span><span>✓ All hand cards finished</span></div><div class="winner-actions">${me?.host?`<button class="btn primary" ${actionPending?"disabled":""} onclick="ShiddaOnline.startGame()">Play Again</button>`:""}<button class="btn" onclick="ShiddaOnline.leaveLocal(false)">Back to Lobby</button></div>${!me?.host?`<p class="winner-wait">The host can start a rematch for everyone.</p>`:""}</div></div>`:""}
+      ${gameFinished?`<div class="overlay"><div class="pass-card winner"><div class="trophy">🏁</div><span class="eyebrow">FINAL RANKINGS</span><h2>Race complete</h2><div class="final-standings">${rankedPlayers.map(p=>`<div class="final-place place-${p.finishPosition}"><strong>${ordinal(p.finishPosition)}</strong><span>${escapeHtml(p.name)}</span>${p.finishPosition===1?"🏆":""}</div>`).join("")}</div><div class="winner-actions">${me?.host?`<button class="btn primary" ${actionPending?"disabled":""} onclick="ShiddaOnline.startGame()">Play Again</button>`:""}<button class="btn" onclick="ShiddaOnline.leaveLocal(false)">Leave room</button></div>${!me?.host?`<p class="winner-wait">The host can start a rematch for everyone.</p>`:""}</div></div>`:""}
       ${toastHtml()}`;
   }
 
@@ -509,6 +660,14 @@
     startGame,
     selectCard,
     playMove,
+    dragStart,
+    dragEnd,
+    allowDrop,
+    dropCard,
+    tapDrop,
+    pointerDown,
+    pointerMove,
+    pointerUp,
     burnSelected,
     refillAndEndTurn,
     leaveLocal,

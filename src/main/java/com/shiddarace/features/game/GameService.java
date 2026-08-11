@@ -81,6 +81,7 @@ public class GameService {
                 p.getHand().clear();
                 p.getGround().clear();
                 p.setGroundIndex(0);
+                p.setFinishPosition(null);
             }
 
             List<Card> cards = buildDeck(room.getJokerCount());
@@ -230,8 +231,8 @@ public class GameService {
                     + " on Lane " + seq.getNumber() + " and took the wildcard into hand.");
         }
 
-        // A successful play that empties a finishing-stage hand is terminal. Keep
-        // this check here so no refill, burn, draw, or turn advance can follow it.
+        // A successful play can rank this player. Keep this check here so no
+        // refill, burn, or draw can follow their finishing move.
         if (checkWinnerUnsafe(room, actor)) return;
     }
 
@@ -265,15 +266,35 @@ public class GameService {
     }
 
     private void advanceTurnUnsafe(GameRoom room) {
-        room.setCurrentPlayerIndex((room.getCurrentPlayerIndex() + 1) % room.getPlayers().size());
-        addLog(room, "Turn passes to " + room.currentPlayer().getName() + ".");
+        int playerCount = room.getPlayers().size();
+        for (int offset = 1; offset <= playerCount; offset++) {
+            int candidate = (room.getCurrentPlayerIndex() + offset) % playerCount;
+            if (!room.getPlayers().get(candidate).hasFinished()) {
+                room.setCurrentPlayerIndex(candidate);
+                addLog(room, "Turn passes to " + room.currentPlayer().getName() + ".");
+                return;
+            }
+        }
     }
 
     private boolean checkWinnerUnsafe(GameRoom room, Player actor) {
         if (actor.groundCleared() && actor.getHand().isEmpty()) {
-            room.setStatus(RoomStatus.FINISHED);
-            room.setWinnerPlayerId(actor.getId());
-            addLog(room, actor.getName() + " cleared all ground cards and emptied the entire hand — winner!");
+            int position = (int) room.getPlayers().stream().filter(Player::hasFinished).count() + 1;
+            actor.setFinishPosition(position);
+            if (position == 1) room.setWinnerPlayerId(actor.getId());
+            addLog(room, actor.getName() + " finished in " + ordinal(position) + " place!");
+
+            List<Player> stillRacing = room.getPlayers().stream().filter(p -> !p.hasFinished()).toList();
+            if (stillRacing.size() == 1) {
+                Player last = stillRacing.get(0);
+                last.setFinishPosition(room.getPlayers().size());
+                addLog(room, last.getName() + " takes " + ordinal(last.getFinishPosition()) + " place.");
+                room.setStatus(RoomStatus.FINISHED);
+            } else if (stillRacing.isEmpty()) {
+                room.setStatus(RoomStatus.FINISHED);
+            } else {
+                advanceTurnUnsafe(room);
+            }
             return true;
         }
         return false;
@@ -323,7 +344,8 @@ public class GameService {
         List<PlayerView> playerViews = room.getPlayers().stream()
                 .map(p -> new PlayerView(
                         p.getId(), p.getName(), p.isHost(), p.getHand().size(),
-                        Math.max(0, p.getGround().size() - p.getGroundIndex()), CardView.from(p.exposedGround())
+                        Math.max(0, p.getGround().size() - p.getGroundIndex()), CardView.from(p.exposedGround()),
+                        p.getFinishPosition()
                 )).toList();
 
         List<SequenceView> sequences = room.getSequences().stream()
@@ -506,6 +528,17 @@ public class GameService {
 
     private String sourceSuffix(String source) {
         return "GROUND".equals(source) ? " from the ground." : ".";
+    }
+
+    private String ordinal(int number) {
+        int mod100 = number % 100;
+        if (mod100 >= 11 && mod100 <= 13) return number + "th";
+        return switch (number % 10) {
+            case 1 -> number + "st";
+            case 2 -> number + "nd";
+            case 3 -> number + "rd";
+            default -> number + "th";
+        };
     }
 
     private record OwnedCard(Card card, String source, int index) {}

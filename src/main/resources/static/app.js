@@ -229,20 +229,6 @@
     return view?.legalMoves?.[cardId] || [];
   }
 
-  function playMove(index) {
-    if (!selected) return;
-    const move = legalMoves(selected.cardId)[index];
-    if (!move) return;
-    sendAction({
-      actionType: move.actionType,
-      source: move.source,
-      cardId: move.cardId,
-      sequenceId: move.sequenceId,
-      slotIndex: move.slotIndex,
-      suit: move.suit,
-    });
-  }
-
   function moveDropKey(move) {
     if (move.actionType === "START_SEQUENCE") return `start:${move.suit}`;
     if (move.actionType === "APPEND_TO_SEQUENCE") return `append:${move.sequenceId}`;
@@ -582,12 +568,6 @@
     })}<span>Table card</span></div>` : ""}`;
     const showDragDock = view.yourTurn && Boolean(view.hand.length || view.exposedGround);
 
-    const moveButtons = !view.yourTurn
-      ? `<div class="waiting-turn"><span class="waiting-dots">•••</span><span>Waiting for ${escapeHtml(current?.name || "another player")}</span></div>`
-      : selectedCard
-        ? (moves.length ? moves.map((m,i) => `<button class="action-btn ${m.actionType==="REPLACE_WILDCARD"?"replace":""}" ${actionPending?"disabled":""} onclick="ShiddaOnline.playMove(${i})"><span>${m.actionType==="REPLACE_WILDCARD"?"↔":"→"}</span><strong>${escapeHtml(m.label)}</strong></button>`).join("") : `<div class="action-empty">No lane move is available.${selected?.source==="HAND"?" You may burn this card to end the turn.":""}</div>`)
-        : `<div class="action-empty">Select a card marked <strong>Legal move</strong> to see its server-approved destinations.</div>`;
-
     const hiddenGround = Math.max(0, (me?.groundRemaining || 0) - 1);
     const ownGroundHtml = view.groundCleared
       ? `<div class="ground-cleared-large"><span>✓</span><strong>All table cards cleared</strong><small>Finish your complete hand in this turn to win.</small></div>`
@@ -629,7 +609,7 @@
           <section class="personal-zone ${view.yourTurn?"active":""}">
             <div class="own-ground"><div class="section-heading compact"><div><span>YOUR TABLE CARDS</span><h2>${view.groundCleared?"Finishing stage":"Current card"}</h2></div><span class="count-chip">${me?.groundRemaining || 0} remaining</span></div>${ownGroundHtml}</div>
             <div class="hand-zone"><div class="section-heading compact"><div><span>PRIVATE</span><h2>Your hand</h2></div><span class="count-chip">${view.hand.length} cards</span></div><p class="hand-help">${view.yourTurn?"Outlined cards have a legal board move. Select any hand card to play or burn it.":`Only you can see these cards. Waiting for ${escapeHtml(current?.name || "the current player")}.`}</p><div class="hand ${view.yourTurn?"":"locked"}">${handHtml}</div></div>
-            <aside class="move-panel"><div class="section-heading compact"><div><span>ACTIONS</span><h2>Available moves</h2></div></div><p>${selectedCard?`Selected ${escapeHtml(selectedCard.label)} from your ${selected.source.toLowerCase()}.`:view.yourTurn?"Choose a card to continue.":"Controls unlock on your turn."}</p><div class="action-list">${moveButtons}</div><div class="turn-actions"><button class="btn danger wide" ${view.yourTurn && selected?.source==="HAND" && !actionPending?"":"disabled"} onclick="ShiddaOnline.burnSelected()">Burn selected & end turn</button>${view.yourTurn&&view.hand.length===0&&!view.groundCleared?`<button class="btn wide" ${actionPending?"disabled":""} onclick="ShiddaOnline.refillAndEndTurn()">Refill & end turn</button>`:""}</div><div class="server-note"><span>🔒</span> Moves are validated and serialized by the server.</div></aside>
+            <aside class="drop-guide"><div class="drop-guide-icon">↕</div><div><span class="eyebrow">DRAG & DROP</span><h2>${selectedCard?`${escapeHtml(selectedCard.label)} selected`:view.yourTurn?"Move a card directly":"Waiting for your turn"}</h2><p>${!view.yourTurn?`Cards unlock when ${escapeHtml(current?.name || "the current player")} finishes.`:selectedCard?(moves.length?"Gold targets on the board can take this card.":selected?.source==="HAND"?"No board target is available. Drop it on the burn pile to end your turn.":"This table card has no legal destination yet."):"Drag from the card dock to a glowing board target. You can also tap a card, then tap its target."}</p></div><div class="turn-actions"><button class="btn danger wide" ${view.yourTurn && selected?.source==="HAND" && !actionPending?"":"disabled"} onclick="ShiddaOnline.burnSelected()">Burn selected</button>${view.yourTurn&&view.hand.length===0&&!view.groundCleared?`<button class="btn wide" ${actionPending?"disabled":""} onclick="ShiddaOnline.refillAndEndTurn()">Refill & end turn</button>`:""}</div></aside>
           </section>
           ${showDragDock ? `<section class="drag-hand-dock"><div><strong>Playable cards</strong><small>Drag to a glowing target, or tap a card then its target</small></div><div class="dock-cards">${dockCardsHtml}</div></section>`:""}
         </main>
@@ -659,7 +639,6 @@
     joinRoom,
     startGame,
     selectCard,
-    playMove,
     dragStart,
     dragEnd,
     allowDrop,

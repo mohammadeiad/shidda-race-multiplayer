@@ -16,6 +16,7 @@
   let suppressCardClickUntil = 0;
   let dragScrollFrame = null;
   let dragScrollVelocity = 0;
+  const expandedLanes = new Set();
 
   function loadSession() {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }
@@ -457,6 +458,12 @@
     return `${number}${number%10===1?"st":number%10===2?"nd":number%10===3?"rd":"th"}`;
   }
 
+  function toggleLane(sequenceId) {
+    if (expandedLanes.has(sequenceId)) expandedLanes.delete(sequenceId);
+    else expandedLanes.add(sequenceId);
+    render();
+  }
+
   function cardHtml(card, options = {}) {
     const { mini=false, back=false, removed=false, clickable=false, selectedCard=false, playable=false, source=null, representedRank=null, sequenceSuit=null } = options;
     if (removed) return `<div class="card ${mini?"mini ":""}removed" aria-hidden="true"></div>`;
@@ -506,6 +513,28 @@
       } else pieces.push(cardHtml(null, {mini:true, back:true}));
     }
     return pieces.join("");
+  }
+
+  function laneSlotHtml(sequence, slot, index) {
+    const key = `replace:${sequence.id}:${index}`;
+    return `<div class="slot-drop${dropTargetState(key)}" data-drop-key="${key}" onclick="ShiddaOnline.tapDrop(event,'${key}')" ondragover="ShiddaOnline.allowDrop(event,'${key}')" ondrop="ShiddaOnline.dropCard(event,'${key}')">${cardHtml(slot.card, {
+      representedRank: slot.card.wildcard ? slot.representedRank : null,
+      sequenceSuit: sequence.suit,
+    })}</div>`;
+  }
+
+  function laneCardsHtml(sequence) {
+    const expanded = expandedLanes.has(sequence.id);
+    if (expanded) {
+      return sequence.cards.map((slot, index) => `${index ? `<span class="lane-arrow">↓</span>` : ""}${laneSlotHtml(sequence, slot, index)}`).join("");
+    }
+
+    const lastIndex = sequence.cards.length - 1;
+    const visibleIndices = sequence.cards
+      .map((slot, index) => slot.card.wildcard || index === lastIndex ? index : null)
+      .filter(index => index !== null);
+    const hiddenCount = sequence.cards.length - visibleIndices.length;
+    return `${hiddenCount > 0 ? `<div class="collapsed-cards"><span>${hiddenCount}</span><strong>normal card${hiddenCount===1?"":"s"} collapsed</strong><small>Expand to inspect</small></div>` : ""}${visibleIndices.map((index, visibleIndex) => `${visibleIndex || hiddenCount ? `<span class="lane-arrow">↓</span>` : ""}${sequence.cards[index].card.wildcard ? `<span class="wildcard-marker">WILDCARD AS ${rankDisplay(sequence.cards[index].representedRank)}</span>` : `<span class="top-card-marker">TOP CARD</span>`}${laneSlotHtml(sequence, sequence.cards[index], index)}`).join("")}`;
   }
 
   function renderHome() {
@@ -591,12 +620,17 @@
         <div class="ground-track">${renderGround(p, false)}</div>
       </div>`).join("");
 
-    const lanesHtml = view.sequences.length ? view.sequences.map(seq => `
-      <div class="lane drop-target${dropTargetState(`append:${seq.id}`)}" data-drop-key="append:${seq.id}" onclick="ShiddaOnline.tapDrop(event,'append:${seq.id}')" ondragover="ShiddaOnline.allowDrop(event,'append:${seq.id}')" ondrop="ShiddaOnline.dropCard(event,'append:${seq.id}')">
-        <div class="lane-head"><div class="lane-title">Lane ${seq.number}</div><div class="lane-suit ${isRed(seq.suit)?"red-text":""}">${suitName(seq.suit)} ${suitSymbol(seq.suit)}</div></div>
-        <div class="lane-cards">${seq.cards.map((slot, index) => `${index?`<span class="lane-arrow">↓</span>`:""}<div class="slot-drop${dropTargetState(`replace:${seq.id}:${index}`)}" data-drop-key="replace:${seq.id}:${index}" onclick="ShiddaOnline.tapDrop(event,'replace:${seq.id}:${index}')" ondragover="ShiddaOnline.allowDrop(event,'replace:${seq.id}:${index}')" ondrop="ShiddaOnline.dropCard(event,'replace:${seq.id}:${index}')">${cardHtml(slot.card, { representedRank: slot.card.wildcard?slot.representedRank:null, sequenceSuit: seq.suit })}</div>`).join("")}</div>
-        <div class="lane-next">${seq.nextRank?`Next: ${rankDisplay(seq.nextRank)}${suitSymbol(seq.suit)}`:"Lane complete"}</div>
-      </div>`).join("") : `<div class="empty-board"><div><div class="empty-icon">A</div><strong>No lanes yet</strong>Start with an Ace, or use a King/Joker as any suited Ace.</div></div>`;
+    const lanesHtml = view.sequences.length ? view.sequences.map(seq => {
+      const expanded = expandedLanes.has(seq.id);
+      const appendMove = selectedCard ? moveForDrop(selectedCard.id, `append:${seq.id}`) : null;
+      const closesWithWildcard = Boolean(selectedCard?.wildcard && appendMove?.representedRank === "QUEEN");
+      return `
+      <div class="lane ${expanded?"expanded":"collapsed"} ${closesWithWildcard?"close-ready":""} drop-target${dropTargetState(`append:${seq.id}`)}" data-drop-key="append:${seq.id}" onclick="ShiddaOnline.tapDrop(event,'append:${seq.id}')" ondragover="ShiddaOnline.allowDrop(event,'append:${seq.id}')" ondrop="ShiddaOnline.dropCard(event,'append:${seq.id}')">
+        <div class="lane-head"><div><div class="lane-title">Lane ${seq.number}</div><div class="lane-suit ${isRed(seq.suit)?"red-text":""}">${suitName(seq.suit)} ${suitSymbol(seq.suit)}</div></div><button class="lane-toggle" aria-expanded="${expanded}" onclick="event.stopPropagation();ShiddaOnline.toggleLane('${seq.id}')">${expanded?"Collapse":"Expand"}</button></div>
+        <div class="lane-cards">${laneCardsHtml(seq)}</div>
+        <div class="lane-next">${closesWithWildcard?"Drop to close as Queen":seq.nextRank?`Next: ${rankDisplay(seq.nextRank)}${suitSymbol(seq.suit)}`:"Lane complete"}</div>
+      </div>`;
+    }).join("") : `<div class="empty-board"><div><div class="empty-icon">A</div><strong>No lanes yet</strong>Start with an Ace, or use a King/Joker as any suited Ace.</div></div>`;
 
     const newLaneTargets = ["HEARTS","DIAMONDS","CLUBS","SPADES"].map(suit => {
       const key = `start:${suit}`;
@@ -694,6 +728,7 @@
     joinRoom,
     startGame,
     selectCard,
+    toggleLane,
     dragStart,
     dragMove,
     dragEnd,

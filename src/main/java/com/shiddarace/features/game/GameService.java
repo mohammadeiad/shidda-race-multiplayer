@@ -337,8 +337,11 @@ public class GameService {
             Rank expected = nextRank(seq);
             if (expected != null) {
                 if (card.isWildcard()) {
+                    String label = expected == Rank.QUEEN
+                            ? "Close Lane " + seq.getNumber() + " with " + card.label() + " as Q" + seq.getSuit().getSymbol()
+                            : "Use " + card.label() + " as " + expected.getDisplay() + seq.getSuit().getSymbol() + " on Lane " + seq.getNumber();
                     moves.add(new MoveOption("APPEND_TO_SEQUENCE", source, card.id(), seq.getId(), null, seq.getSuit(), expected,
-                            "Use " + card.label() + " as " + expected.getDisplay() + seq.getSuit().getSymbol() + " on Lane " + seq.getNumber()));
+                            label));
                 } else if (card.rank() != Rank.ACE && card.rank() != Rank.KING && card.suit() == seq.getSuit() && card.rank() == expected) {
                     moves.add(new MoveOption("APPEND_TO_SEQUENCE", source, card.id(), seq.getId(), null, seq.getSuit(), expected,
                             "Play " + card.label() + " on Lane " + seq.getNumber()));

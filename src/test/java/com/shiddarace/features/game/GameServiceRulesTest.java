@@ -286,6 +286,24 @@ class GameServiceRulesTest {
     }
 
     @Test
+    void kingAndJokerCanOptionallyCloseLaneAsQueen() {
+        for (Rank wildcardRank : List.of(Rank.KING, Rank.JOKER)) {
+            Fixture f = fixture();
+            Player actor = f.actor();
+            CardSequence lane = laneThrough(f.room(), Suit.CLUBS, Rank.JACK);
+            Card wildcard = card(wildcardRank, wildcardRank == Rank.JOKER ? null : Suit.SPADES);
+            actor.getHand().clear();
+            actor.getHand().add(wildcard);
+
+            play(f, wildcard, "HAND", "APPEND_TO_SEQUENCE", lane.getId(), null, Suit.CLUBS);
+
+            assertFalse(f.room().getSequences().contains(lane), "a wildcard acting as Queen must close the lane");
+            assertTrue(f.room().getDiscard().stream().anyMatch(card -> card.id().equals(wildcard.id())));
+            assertEquals(RoomStatus.STARTED, f.room().getStatus(), "closing a lane does not force an unrelated win");
+        }
+    }
+
+    @Test
     void realRepresentedCardReplacesWildcardAndWildcardReturnsToHand() {
         Fixture f = fixture();
         Player actor = f.actor();
